@@ -25,6 +25,10 @@ abstract class CaptureStarterActivity : Activity() {
     /** Asks [service] for the capture. */
     protected abstract fun request(service: ScreenshotAccessibilityService): Refusal
 
+    /** Whether to stay alive when [request] returns [Refusal.NONE] and finish
+     *  once the capture completes instead of immediately in [onCreate]. */
+    protected open val finishAfterCapture: Boolean = false
+
     /** The device is locked: says so. */
     protected open fun onLocked() = ScreenshotAccessibilityService.notify(this, R.string.error_tile_locked)
 
@@ -32,17 +36,19 @@ abstract class CaptureStarterActivity : Activity() {
         super.onCreate(savedInstanceState)
         val service = ScreenshotAccessibilityService.instance
         val why = ScreenshotAccessibilityService.whyNotReady(this)
+        var keepOpen = false
         when {
             why != null -> openApp(why)
             service != null -> when (request(service)) {
+                Refusal.NONE -> keepOpen = finishAfterCapture
                 // (Busy: a tool is already up, or on its way. Not agreed to:
                 // said above, see whyNotReady.)
-                Refusal.NONE, Refusal.BUSY, Refusal.NO_CONSENT -> Unit
+                Refusal.BUSY, Refusal.NO_CONSENT -> Unit
                 Refusal.LOCKED -> onLocked()
             }
         }
         // (Theme.NoDisplay: finished before it resumes, or it throws.)
-        finish()
+        if (!keepOpen) finish()
     }
 
     private fun openApp(message: Int) {

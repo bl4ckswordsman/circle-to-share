@@ -355,6 +355,16 @@ class ScreenshotAccessibilityService : AccessibilityService() {
     // not yet presented its overlay or given up; NO_CAPTURE otherwise.
     private var pendingCaptureGen = NO_CAPTURE
 
+    // Optional callback from CaptureTriggerActivity so it can stay alive until
+    // the screenshot has been taken (or the capture is abandoned/superseded).
+    private var onPendingCaptureDone: (() -> Unit)? = null
+
+    private fun notifyPendingCaptureDone() {
+        val cb = onPendingCaptureDone ?: return
+        onPendingCaptureDone = null
+        cb()
+    }
+
     // The generation of a tile capture waiting for the tile's panel to close
     // after the tile collapsed it itself (see triggerCaptureFromShade);
     // NO_CAPTURE otherwise.
@@ -549,6 +559,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
         dropNotice()
         teardownOverlay()
         removeBubble()
+        notifyPendingCaptureDone()
         instance = null
         return super.onUnbind(intent)
     }
@@ -562,6 +573,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
         dropNotice()
         teardownOverlay()
         removeBubble()
+        notifyPendingCaptureDone()
         instance = null
         super.onDestroy()
     }
@@ -1241,11 +1253,12 @@ class ScreenshotAccessibilityService : AccessibilityService() {
      * automation app's own): a little longer than the bubble's delay. The
      * refusals as [triggerCaptureFromShade]'s.
      */
-    fun triggerCaptureFromApp(): Refusal {
+    fun triggerCaptureFromApp(onCaptureFinished: (() -> Unit)? = null): Refusal {
         if (!consented()) return Refusal.NO_CONSENT
         if (!isScreenUsable()) return Refusal.LOCKED
         if (capturing) return Refusal.BUSY
         val gen = beginCapture() ?: return Refusal.BUSY
+        onPendingCaptureDone = onCaptureFinished
         ui.postDelayed({ runCapture(gen) }, animationSettleMs(this, baseMs = APP_TRIGGER_BASE_MS, offMs = BUBBLE_HIDE_DELAY_MS))
         return Refusal.NONE
     }
@@ -1431,18 +1444,19 @@ class ScreenshotAccessibilityService : AccessibilityService() {
     /** Take the shot and present the crop overlay, if [gen] still owns the
      *  capture and the screen is still usable. */
     private fun runCapture(gen: Int) {
-        if (gen != bubbleCaptureGen) return // assistant took over
+        if (gen != bubbleCaptureGen) return notifyPendingCaptureDone() // assistant took over
         // The screen can lock or doze off during the wait — a long one on the
         // shade path. Bail rather than shoot, or we'd present an interactive
         // crop tool holding a pre-lock shot over the keyguard.
         if (!isScreenUsable()) return abandonCapture()
         capture { bitmap ->
             ui.post {
-                if (gen != bubbleCaptureGen) return@post // assistant took over
+                if (gen != bubbleCaptureGen) return@post notifyPendingCaptureDone() // assistant took over
                 if (!isScreenUsable()) return@post abandonCapture()
                 if (bitmap != null) {
                     val snap = if (snapEnabledNow()) collectSnapBounds() else null
                     presentOverlay(bitmap, CaptureInfo(snap, sidewaysAreasNow(), collectScreenText(), saveAppNow()))
+                    notifyPendingCaptureDone()
                 } else {
                     showNotice(getString(R.string.error_capture_failed))
                     abandonCapture()
@@ -1457,6 +1471,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
         pendingCaptureGen = NO_CAPTURE
         tileCollapseGen = NO_CAPTURE
         capturing = false
+        notifyPendingCaptureDone()
         // A "Capture more" step given up mid-way leaves its picture behind.
         if (overlayView == null) teardownOverlay()
         watchScrolling(false)
