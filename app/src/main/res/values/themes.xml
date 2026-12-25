@@ -14,6 +14,17 @@
         <item name="android:windowLightNavigationBar">?attr/isLightTheme</item>
     </style>
 
+    <!-- Invisible, animation-free window for CaptureTriggerActivity so it can
+         stay alive until the screenshot is taken without flashing or dimming
+         the app underneath. -->
+    <style name="Theme.CircleToShare.TransparentTrigger" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
     <!-- The "?" beside a setup step (see SetupHelp.kt). -->
     <style name="Widget.CircleToShare.HelpButton" parent="Widget.Material3.Button.IconButton">
         <item name="icon">@drawable/ic_help_outline</item>
